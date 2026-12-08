@@ -1,8 +1,8 @@
 # Steam Badge Companion
 
-A free [GitHub Pages dashboard](https://dr4lera.github.io/steam-badge-companion/) with Steam OpenID sign-in. The Worker backend reads cards in the signed-in account's public Steam inventory, compares them with currently listed trading cards in the Steam Community Market, and ranks unfinished sets by estimated USD cost. The dashboard links each missing card to its official Steam listing; purchases are reviewed and completed on Steam.
+A free [GitHub Pages dashboard](https://dr4lera.github.io/steam-badge-companion/) with Steam OpenID sign-in. The Worker backend reads unfinished normal game badges from the signed-in account's Steam badge page, including games with zero cards. It combines those levels with public inventory quantities and current Steam Community Market listings to rank the next craft by estimated USD cost. The dashboard links each missing card to its official Steam listing; purchases are reviewed and completed on Steam.
 
-The dashboard also estimates the cost to take each listed normal badge to level 5 and totals those estimates. It counts duplicate cards already in the inventory and excludes sets whose Market prices are unavailable from the total. The total shows how many listed sets were priced.
+The dashboard also estimates the cost to take each unfinished normal badge to level 5 and totals those estimates. It counts duplicate cards already in the inventory. If Steam cannot price a complete set, the total displays a minimum (≥) and shows how many sets were priced. Refresh from Steam updates the counts and prices after crafting; the page also refreshes when revisited after three minutes.
 
 ## Publish
 
@@ -19,4 +19,4 @@ Each missing card has a direct Steam Community Market listing link. The game-lev
 
 ## Limitations
 
-Steam can change its public badge HTML, inventory, or Market responses, or restrict profile access. Pricing requires a public Steam inventory and available Market listings. Estimates use the lowest currently listed USD prices and can change before checkout; sets with unavailable prices appear below priced sets. The tracker scans games represented by normal trading cards you already own and excludes standard badges at level 5. The Points Shop Seasonal Badge and Summer/Winter Sale Trading Card Badge are tracked separately.
+Steam can change its public badge HTML, inventory, or Market responses, or restrict profile access. Pricing requires a public Steam inventory and a complete set of available Market listings. Estimates use the lowest currently listed USD prices and can change before checkout; sets with unavailable prices appear below priced sets and are excluded from the priced subtotal. The tracker scans unfinished normal game badges, including those with no cards, and excludes standard badges at level 5. The Points Shop Seasonal Badge and Summer/Winter Sale Trading Card Badge are tracked separately.

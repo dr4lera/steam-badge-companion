@@ -2,8 +2,12 @@ import assert from 'node:assert/strict';
 import worker, {parseBadgeRows,parseUsdCents,buildCandidates} from './dist/server/index.js';
 
 const id='76561198071647516';
-const html=`<div class="badge_row"><a href="/profiles/${id}/gamecards/620/"><div class="badge_title">Portal 2</div></a><div>Level 2</div><div>3 of 8 cards</div></div>`;
+const html=`<div id="badge_gamebadge_620_1_0" class="badge_row"><a href="/profiles/${id}/gamecards/620/"></a><div class="badge_title">Portal 2 <span>View details</span></div><div>Level 2</div><div>3 of 8 cards</div></div>`;
 assert.deepEqual(parseBadgeRows(html,id),[{appid:'620',title:'Portal 2',level:2,owned:3,total:8,badgeUrl:`https://steamcommunity.com/profiles/${id}/gamecards/620/`}]);
+const zeroCardHtml=`<div id="badge_gamebadge_10_1_0" class="badge_row"><div class="badge_title">Example Game</div><div>0 of 3 cards collected for next level</div><div>Level 1, 100 XP</div></div>`;
+assert.equal(parseBadgeRows(zeroCardHtml,id)[0].level,1);
+assert.equal(parseBadgeRows(Array.from({length:120},(_,n)=>`<div id="badge_gamebadge_${n+100}_1_0" class="badge_row"><div class="badge_title">Game ${n}</div><div>0 of 3 cards collected</div></div>`).join(''),id).length,120);
+assert.equal(parseBadgeRows(`<div id="badge_gamebadge_10_1_1" class="badge_row"><div class="badge_title">Foil</div></div>`,id).length,0);
 const env={AUTH_SECRET:'a'.repeat(64),FRONTEND_URL:'https://dr4lera.github.io/steam-badge-companion/'};
 const start=await worker.fetch(new Request('https://api.example/auth/start'),env);
 assert.equal(start.status,302);
@@ -33,6 +37,12 @@ assert.equal(ranked[0].estimatedCostCents,13);
 assert.equal(ranked[0].maxCostCents,85);
 assert.deepEqual(ranked[0].missingCards.map(card => card.name),['Beta','Gamma']);
 assert.equal(buildCandidates(inventory,listings,[{appid:'10',level:2}],id)[0].maxCostCents,49);
+const zeroOwned = [{appid:'10',title:'Example Game',level:1,owned:0,total:3}];
+assert.equal(buildCandidates([],listings,zeroOwned,id)[0].estimatedCostCents,18);
+assert.equal(buildCandidates([],listings,zeroOwned,id)[0].maxCostCents,72);
+assert.equal(buildCandidates([],listings,[{...zeroOwned[0],level:0}],id)[0].maxCostCents,90);
+assert.equal(buildCandidates([],listings.slice(0,2),zeroOwned,id)[0].maxCostCents,null);
+assert.equal(buildCandidates([],listings.slice(0,2),zeroOwned,id)[0].missing,3);
 assert.equal(buildCandidates(inventory,listings,[],id,[
   {classid:'100',instanceid:'0',amount:'1'},
   {classid:'100',instanceid:'0',amount:'1'},

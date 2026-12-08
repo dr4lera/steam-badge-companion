@@ -4,6 +4,8 @@ const usd = new Intl.NumberFormat('en-US', {style:'currency',currency:'USD'});
 let session = sessionStorage.getItem('badge_companion_session') || '';
 let account = null;
 let candidates = [];
+let refreshing = false;
+let lastSync = 0;
 
 function money(cents) { return Number.isInteger(cents) ? usd.format(cents / 100) : 'Price unavailable'; }
 function notice(message) { $('notice').textContent = message; $('notice').hidden = !message; }
@@ -59,9 +61,8 @@ function renderBadges() {
     const info = document.createElement('div');
     const title = document.createElement('h3'); title.textContent = row.title;
     const subtitle = document.createElement('p');
-    subtitle.textContent = row.manual ? 'Added by you · estimate unavailable' : row.total ?
-      row.owned + ' of ' + row.total + ' cards · ' + row.missing + ' missing' + (row.level ? ' · badge level ' + row.level : '') :
-      row.owned + ' cards owned · Market set unavailable';
+    subtitle.textContent = row.manual ? 'Added by you · estimate unavailable' :
+      'Level ' + row.level + '/5 · ' + row.owned + ' of ' + row.total + ' cards · ' + row.missing + ' missing';
     info.append(title,subtitle);
     if (!row.manual) {
       const max = document.createElement('p'); max.className = 'badge-max';
@@ -116,8 +117,9 @@ function renderAccount() {
   header.append(out);
   $('steam-badges').href = account.badgesUrl;
   $('sale-link').href = account.badgesUrl;
+  $('refresh').hidden = false;
 }
-async function load() {
+async function loadCore() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.has('session')) { session = hash.get('session'); sessionStorage.setItem('badge_companion_session',session); history.replaceState(null,'',location.pathname + location.search); }
   if (hash.has('error')) { notice('Steam sign-in could not be verified. Please try again.'); history.replaceState(null,'',location.pathname + location.search); }
@@ -127,14 +129,18 @@ async function load() {
     account = await api('/api/me'); renderAccount(); renderSeasonal();
     $('sync-label').textContent = 'Checking your cards and prices…';
     const data = await api('/api/cheapest');
+    lastSync = Date.now();
     candidates = data.candidates || [];
     $('badge-count').textContent = candidates.length;
     const priced = candidates.filter(row => row.estimatedCostCents !== null);
-    $('missing-count').textContent = priced.reduce((sum,row) => sum + row.missing,0);
+    $('missing-count').textContent = candidates.reduce((sum,row) => sum + row.missing,0);
     $('lowest-estimate').textContent = priced.length ? money(Math.min(...priced.map(row => row.estimatedCostCents))) : '—';
     const maxPriced = candidates.filter(row => row.maxCostCents !== null);
-    $('max-all-estimate').textContent = maxPriced.length ? money(maxPriced.reduce((sum,row) => sum + row.maxCostCents,0)) : '—';
-    $('max-all-caption').textContent = maxPriced.length + ' of ' + candidates.length + ' sets priced to level 5';
+    const maxSubtotal = maxPriced.reduce((sum,row) => sum + row.maxCostCents,0);
+    const complete = maxPriced.length === candidates.length && !data.partial;
+    $('max-all-estimate').textContent = maxPriced.length ? (complete ? '' : '≥') + money(maxSubtotal) : '—';
+    $('max-all-caption').textContent = complete ? 'All ' + candidates.length + ' sets priced to level 5' :
+      maxPriced.length + ' of ' + candidates.length + ' sets priced · minimum cost';
     $('sync-label').textContent = 'Steam Market estimates · USD';
     if (data.partial) notice('Steam limited this scan. Some sets may be missing; try again later.');
     renderBadges();
@@ -143,6 +149,19 @@ async function load() {
     notice(error.message); $('sync-label').textContent = 'Could not estimate'; renderBadges();
   }
 }
+async function load() {
+  if (refreshing) return;
+  refreshing = true;
+  $('refresh').disabled = true;
+  try { await loadCore(); }
+  finally { refreshing = false; $('refresh').disabled = false; }
+}
+$('refresh').addEventListener('click',load);
+function refreshOnReturn() {
+  if (!document.hidden && session && Date.now() - lastSync > 180000) load();
+}
+document.addEventListener('visibilitychange',refreshOnReturn);
+window.addEventListener('focus',refreshOnReturn);
 $('search').addEventListener('input',renderBadges);
 $('sort').addEventListener('change',renderBadges);
 for (const id of ['points-current','points-target','sale-current','sale-target']) $(id).addEventListener('change',updateSeasonal);
