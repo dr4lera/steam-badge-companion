@@ -8,7 +8,7 @@ const zeroCardHtml=`<div id="badge_gamebadge_10_1_0" class="badge_row"><div clas
 assert.equal(parseBadgeRows(zeroCardHtml,id)[0].level,1);
 assert.equal(parseBadgeRows(Array.from({length:120},(_,n)=>`<div id="badge_gamebadge_${n+100}_1_0" class="badge_row"><div class="badge_title">Game ${n}</div><div>0 of 3 cards collected</div></div>`).join(''),id).length,120);
 assert.equal(parseBadgeRows(`<div id="badge_gamebadge_10_1_1" class="badge_row"><div class="badge_title">Foil</div></div>`,id).length,0);
-assert.deepEqual(parseGamecard('<title>Steam Community :: Steam Badges :: Batman</title><p>0 of 5 cards collected</p>','35140'),{appid:'35140',title:'Batman',level:0,owned:0,total:5,manualExtra:true});
+assert.deepEqual(parseGamecard('<title>Steam Community :: Steam Badges :: Batman</title><p>0 of 5 cards collected</p>','35140'),{appid:'35140',title:'Batman',level:0,owned:0,total:5});
 const env={AUTH_SECRET:'a'.repeat(64),FRONTEND_URL:'https://dr4lera.github.io/steam-badge-companion/'};
 const start=await worker.fetch(new Request('https://api.example/auth/start'),env);
 assert.equal(start.status,302);
@@ -32,12 +32,13 @@ const listings = [
   {strHash:'10-Beta',strMinSellSubtotal:'$0.06'},
   {strHash:'10-Gamma',strMinSellSubtotal:'$0.07'}
 ];
-const ranked = buildCandidates(inventory,listings,[],id);
+const known = [{appid:'10',title:'Example Game',level:0,owned:1,total:3}];
+const ranked = buildCandidates(inventory,listings,known,id);
 assert.equal(ranked.length,1);
 assert.equal(ranked[0].estimatedCostCents,13);
 assert.equal(ranked[0].maxCostCents,85);
 assert.deepEqual(ranked[0].missingCards.map(card => card.name),['Beta','Gamma']);
-assert.equal(buildCandidates(inventory,listings,[{appid:'10',level:2}],id)[0].maxCostCents,49);
+assert.equal(buildCandidates(inventory,listings,[{...known[0],level:2}],id)[0].maxCostCents,49);
 const zeroOwned = [{appid:'10',title:'Example Game',level:1,owned:0,total:3}];
 assert.equal(buildCandidates([],listings,zeroOwned,id)[0].estimatedCostCents,18);
 assert.equal(buildCandidates([],listings,zeroOwned,id)[0].maxCostCents,72);
@@ -46,7 +47,9 @@ assert.equal(buildCandidates([],listings.slice(0,2),zeroOwned,id)[0].maxCostCent
 assert.equal(buildCandidates([],listings.slice(0,2),zeroOwned,id)[0].missing,3);
 assert.equal(buildCandidates([],listings,[parseGamecard('<title>Steam Community :: Steam Badges :: Example Game</title>0 of 3 cards collected','10')],id)[0].maxCostCents,90);
 assert.equal(buildCandidates([],listings,[parseGamecard('<title>Steam Community :: Steam Badges :: Example Game</title>','10')],id)[0].maxCostCents,null);
-assert.equal(buildCandidates(inventory,listings,[],id,[
+assert.equal(buildCandidates(inventory,listings,[],id)[0].maxCostCents,null);
+assert.equal(buildCandidates(inventory,listings,[],id)[0].missing,null);
+assert.equal(buildCandidates(inventory,listings,known,id,[
   {classid:'100',instanceid:'0',amount:'1'},
   {classid:'100',instanceid:'0',amount:'1'},
   {classid:'100',instanceid:'0',amount:'1'}

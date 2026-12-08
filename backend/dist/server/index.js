@@ -75,16 +75,16 @@ async function badgeRows(steamid) {
 export function parseGamecard(html, appid) {
   const title = cleanText(html.match(/<title>\s*Steam Community :: Steam Badges :: ([^<]+)<\/title>/i)?.[1] || '');
   const total = Number(html.match(/\b\d+\s+of\s+(\d+)\s+cards collected/i)?.[1] || 0);
-  return {appid,title:title || `Game ${appid}`,level:0,owned:0,total,manualExtra:true};
+  return {appid,title:title || `Game ${appid}`,level:0,owned:0,total};
 }
 
-async function extraGameRows(steamid, appids) {
+async function cardDetailRows(steamid, appids) {
   return Promise.all(appids.map(async appid => {
     try {
       const response = await fetch(`https://steamcommunity.com/profiles/${steamid}/gamecards/${appid}/?l=english`);
       if (!response.ok) throw new Error('Card page unavailable');
       return parseGamecard(await response.text(), appid);
-    } catch { return {appid,title:`Game ${appid}`,level:0,owned:0,total:0,manualExtra:true}; }
+    } catch { return {appid,title:`Game ${appid}`,level:0,owned:0,total:0}; }
   }));
 }
 
@@ -96,7 +96,7 @@ export function parseUsdCents(value) {
 export function buildCandidates(descriptions, listings, completed, steamid, assets = []) {
   const games = new Map();
   for (const badge of completed) {
-    if (badge.level < 5) games.set(badge.appid, {appid:badge.appid,title:badge.title,level:badge.level,cardTotal:badge.total,manualExtra:!!badge.manualExtra,owned:new Map()});
+    if (badge.level < 5) games.set(badge.appid, {appid:badge.appid,title:badge.title,level:badge.level,cardTotal:badge.total,knownTotal:badge.total > 0,owned:new Map()});
   }
   const assetCounts = new Map();
   for (const asset of assets) {
@@ -111,7 +111,7 @@ export function buildCandidates(descriptions, listings, completed, steamid, asse
     if (!appid || !item.market_hash_name?.startsWith(`${appid}-`)) continue;
     const quantity = assets.length ? assetCounts.get(`${item.classid}_${item.instanceid}`) || 0 : 1;
     if (!quantity) continue;
-    if (!games.has(appid)) games.set(appid, {appid, title:game.localized_tag_name || `Game ${appid}`, level:0,cardTotal:0,owned:new Map()});
+    if (!games.has(appid)) games.set(appid, {appid, title:game.localized_tag_name || `Game ${appid}`, level:0,cardTotal:0,knownTotal:false,owned:new Map()});
     const owned = games.get(appid).owned;
     owned.set(item.market_hash_name, (owned.get(item.market_hash_name) || 0) + quantity);
   }
@@ -129,21 +129,21 @@ export function buildCandidates(descriptions, listings, completed, steamid, asse
     const level = levels.get(game.appid) ?? game.level;
     if (level >= 5) continue;
     const rows = [...(byGame.get(game.appid)?.values() || [])];
-    const total = game.cardTotal || rows.length;
+    const total = game.cardTotal || 0;
     const missingCards = rows.filter(row => !game.owned.has(row.strHash)).map(row => {
       const hash = row.strHash;
       return {name:hash.slice(game.appid.length + 1), priceCents:parseUsdCents(row.strMinSellSubtotal), marketUrl:`https://steamcommunity.com/market/listings/753/${encodeURIComponent(hash)}`};
     });
-    const completeSet = total > 0 && (!game.manualExtra || game.cardTotal > 0) && rows.length === total && [...game.owned.keys()].every(hash => rows.some(row => row.strHash === hash));
+    const completeSet = game.knownTotal && total > 0 && rows.length === total && [...game.owned.keys()].every(hash => rows.some(row => row.strHash === hash));
     const completePrices = completeSet && missingCards.every(card => card.priceCents !== null);
     const estimatedCostCents = completePrices ? missingCards.reduce((sum, card) => sum + card.priceCents, 0) : null;
     const setsRemaining = 5 - level;
     const rowPrices = rows.map(row => parseUsdCents(row.strMinSellSubtotal));
     const maxCostCents = completeSet && rowPrices.every(price => price !== null) ?
       rows.reduce((sum, row, index) => sum + Math.max(0, setsRemaining - (game.owned.get(row.strHash) || 0)) * rowPrices[index], 0) : null;
-    candidates.push({appid:game.appid,title:game.title,level,setsRemaining,owned:game.owned.size,total,missing:Math.max(0,total-game.owned.size),estimatedCostCents,maxCostCents,missingCards:completeSet ? missingCards : [],badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
+    candidates.push({appid:game.appid,title:game.title,level,setsRemaining,owned:game.owned.size,total,missing:game.knownTotal ? Math.max(0,total-game.owned.size) : null,estimatedCostCents,maxCostCents,missingCards:completeSet ? missingCards : [],badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
   }
-  return candidates.sort((a, b) => (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || a.missing - b.missing || a.title.localeCompare(b.title));
+  return candidates.sort((a, b) => (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || (a.missing ?? Infinity) - (b.missing ?? Infinity) || a.title.localeCompare(b.title));
 }
 
 async function inventoryCards(steamid) {
@@ -191,12 +191,19 @@ async function marketCards(appids) {
 
 export async function cheapestBadges(steamid, extraAppids = []) {
   const [inventory, badges] = await Promise.all([inventoryCards(steamid),badgeRows(steamid)]);
-  const extraRows = await extraGameRows(steamid,extraAppids.filter(appid => !badges.badges.some(row => row.appid === appid)));
-  const badgeList = [...badges.badges,...extraRows];
   const inventoryAppids = inventory.descriptions.filter(item => item.tags?.some(tag => tag.internal_name === 'item_class_2') && item.tags.some(tag => tag.internal_name === 'cardborder_0')).flatMap(item => item.tags.filter(tag => tag.category === 'Game').map(tag => tag.internal_name?.match(/^app_(\d+)$/)?.[1]).filter(Boolean));
-  const appids = [...new Set([...inventoryAppids,...badgeList.filter(row => row.level < 5).map(row => row.appid)])];
+  const badgeMap = new Map(badges.badges.map(row => [row.appid,row]));
+  const appids = [...new Set([...inventoryAppids,...badges.badges.filter(row => row.level < 5).map(row => row.appid),...extraAppids])];
+  const detailIds = appids.filter(appid => {
+    const badge = badgeMap.get(appid);
+    return !badge || (badge.level < 5 && !badge.total);
+  });
+  for (const detail of await cardDetailRows(steamid,detailIds)) {
+    const badge = badgeMap.get(detail.appid);
+    badgeMap.set(detail.appid,badge ? {...badge,total:badge.total || detail.total} : detail);
+  }
   const market = await marketCards(appids);
-  return {candidates:buildCandidates(inventory.descriptions,market.listings,badgeList,steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
+  return {candidates:buildCandidates(inventory.descriptions,market.listings,[...badgeMap.values()],steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
 }
 
 async function verifyOpenId(url, callbackUrl) {

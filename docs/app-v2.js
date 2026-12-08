@@ -53,8 +53,8 @@ function renderBadges() {
   const sort = $('sort').value;
   rows.sort((a,b) => sort === 'name' ? a.title.localeCompare(b.title) :
     sort === 'max' ? (a.maxCostCents ?? Infinity) - (b.maxCostCents ?? Infinity) || a.title.localeCompare(b.title) :
-    sort === 'missing' ? a.missing - b.missing || (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) :
-    (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || a.missing - b.missing || a.title.localeCompare(b.title));
+    sort === 'missing' ? (a.missing ?? Infinity) - (b.missing ?? Infinity) || (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) :
+    (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || (a.missing ?? Infinity) - (b.missing ?? Infinity) || a.title.localeCompare(b.title));
   if (!rows.length) { root.innerHTML = '<div class="empty">No matching card sets found. Check your Steam inventory privacy or add a game below.</div>'; return; }
   for (const row of rows) {
     const card = document.createElement('article'); card.className = 'badge-row';
@@ -63,7 +63,7 @@ function renderBadges() {
     const title = document.createElement('h3'); title.textContent = row.title;
     const subtitle = document.createElement('p');
     subtitle.textContent = row.manual ? 'Added by you · estimate unavailable' :
-      'Level ' + row.level + '/5 · ' + row.owned + ' of ' + row.total + ' cards · ' + row.missing + ' missing';
+      'Level ' + row.level + '/5 · ' + (row.total ? row.owned + ' of ' + row.total + ' cards · ' + row.missing + ' missing' : 'Card count unavailable');
     info.append(title,subtitle);
     if (!row.manual) {
       const max = document.createElement('p'); max.className = 'badge-max';
@@ -135,7 +135,9 @@ async function loadCore() {
     candidates = data.candidates || [];
     $('badge-count').textContent = candidates.length;
     const priced = candidates.filter(row => row.estimatedCostCents !== null);
-    $('missing-count').textContent = candidates.reduce((sum,row) => sum + row.missing,0);
+    const knownCards = candidates.filter(row => row.missing !== null);
+    $('missing-count').textContent = (knownCards.length === candidates.length && !data.partial ? '' : '≥') + knownCards.reduce((sum,row) => sum + row.missing,0);
+    $('missing-caption').textContent = knownCards.length === candidates.length && !data.partial ? 'Across unfinished card sets' : 'Known card counts; some unavailable';
     $('lowest-estimate').textContent = priced.length ? money(Math.min(...priced.map(row => row.estimatedCostCents))) : '—';
     const maxPriced = candidates.filter(row => row.maxCostCents !== null);
     const maxSubtotal = maxPriced.reduce((sum,row) => sum + row.maxCostCents,0);
