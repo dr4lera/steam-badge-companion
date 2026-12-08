@@ -32,7 +32,8 @@ async function api(path) {
 }
 function allBadges() {
   const manual = (savedState().manual || []).map(row => ({...row,manual:true,level:0,owned:0,total:0,missing:0,estimatedCostCents:null,maxCostCents:null,missingCards:[],badgeUrl:'https://steamcommunity.com/profiles/' + account.steamid + '/gamecards/' + row.appid + '/'}));
-  return [...new Map([...manual,...candidates].map(row => [String(row.appid),row])).values()];
+  const names = new Map(manual.map(row => [String(row.appid),row.title]));
+  return [...new Map([...manual,...candidates.map(row => ({...row,title:names.get(String(row.appid)) || row.title}))].map(row => [String(row.appid),row])).values()];
 }
 function link(label,url,cls) {
   const element = document.createElement('a');
@@ -128,7 +129,8 @@ async function loadCore() {
   try {
     account = await api('/api/me'); renderAccount(); renderSeasonal();
     $('sync-label').textContent = 'Checking your cards and prices…';
-    const data = await api('/api/cheapest');
+    const extra = (savedState().manual || []).map(row => row.appid).filter(appid => /^\d{1,10}$/.test(appid)).slice(0,20);
+    const data = await api('/api/cheapest' + (extra.length ? '?extra=' + extra.join(',') : ''));
     lastSync = Date.now();
     candidates = data.candidates || [];
     $('badge-count').textContent = candidates.length;
@@ -171,6 +173,6 @@ $('add-form').addEventListener('submit',event => {
   const title = $('game-name').value.trim(), appid = $('app-id').value.trim();
   if (!title || !/^\d{1,10}$/.test(appid)) return;
   const manual = [...(savedState().manual || []).filter(row => row.appid !== appid),{title,appid}];
-  saveState({manual}); $('add-form').reset(); renderBadges();
+  saveState({manual}); $('add-form').reset(); renderBadges(); load();
 });
 load();

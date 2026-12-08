@@ -72,6 +72,22 @@ async function badgeRows(steamid) {
   return {badges:parseBadgeRows(html, steamid), sourceUrl:url};
 }
 
+export function parseGamecard(html, appid) {
+  const title = cleanText(html.match(/<title>\s*Steam Community :: Steam Badges :: ([^<]+)<\/title>/i)?.[1] || '');
+  const total = Number(html.match(/\b\d+\s+of\s+(\d+)\s+cards collected/i)?.[1] || 0);
+  return {appid,title:title || `Game ${appid}`,level:0,owned:0,total,manualExtra:true};
+}
+
+async function extraGameRows(steamid, appids) {
+  return Promise.all(appids.map(async appid => {
+    try {
+      const response = await fetch(`https://steamcommunity.com/profiles/${steamid}/gamecards/${appid}/?l=english`);
+      if (!response.ok) throw new Error('Card page unavailable');
+      return parseGamecard(await response.text(), appid);
+    } catch { return {appid,title:`Game ${appid}`,level:0,owned:0,total:0,manualExtra:true}; }
+  }));
+}
+
 export function parseUsdCents(value) {
   const match = typeof value === 'string' && value.match(/^\$([\d,]+)\.(\d{2})$/);
   return match ? Number(match[1].replaceAll(',', '')) * 100 + Number(match[2]) : null;
@@ -80,7 +96,7 @@ export function parseUsdCents(value) {
 export function buildCandidates(descriptions, listings, completed, steamid, assets = []) {
   const games = new Map();
   for (const badge of completed) {
-    if (badge.level < 5) games.set(badge.appid, {appid:badge.appid,title:badge.title,level:badge.level,cardTotal:badge.total,owned:new Map()});
+    if (badge.level < 5) games.set(badge.appid, {appid:badge.appid,title:badge.title,level:badge.level,cardTotal:badge.total,manualExtra:!!badge.manualExtra,owned:new Map()});
   }
   const assetCounts = new Map();
   for (const asset of assets) {
@@ -118,7 +134,7 @@ export function buildCandidates(descriptions, listings, completed, steamid, asse
       const hash = row.strHash;
       return {name:hash.slice(game.appid.length + 1), priceCents:parseUsdCents(row.strMinSellSubtotal), marketUrl:`https://steamcommunity.com/market/listings/753/${encodeURIComponent(hash)}`};
     });
-    const completeSet = total > 0 && rows.length === total && [...game.owned.keys()].every(hash => rows.some(row => row.strHash === hash));
+    const completeSet = total > 0 && (!game.manualExtra || game.cardTotal > 0) && rows.length === total && [...game.owned.keys()].every(hash => rows.some(row => row.strHash === hash));
     const completePrices = completeSet && missingCards.every(card => card.priceCents !== null);
     const estimatedCostCents = completePrices ? missingCards.reduce((sum, card) => sum + card.priceCents, 0) : null;
     const setsRemaining = 5 - level;
@@ -173,12 +189,14 @@ async function marketCards(appids) {
   return {listings,partial:listings.length < total};
 }
 
-export async function cheapestBadges(steamid) {
+export async function cheapestBadges(steamid, extraAppids = []) {
   const [inventory, badges] = await Promise.all([inventoryCards(steamid),badgeRows(steamid)]);
+  const extraRows = await extraGameRows(steamid,extraAppids.filter(appid => !badges.badges.some(row => row.appid === appid)));
+  const badgeList = [...badges.badges,...extraRows];
   const inventoryAppids = inventory.descriptions.filter(item => item.tags?.some(tag => tag.internal_name === 'item_class_2') && item.tags.some(tag => tag.internal_name === 'cardborder_0')).flatMap(item => item.tags.filter(tag => tag.category === 'Game').map(tag => tag.internal_name?.match(/^app_(\d+)$/)?.[1]).filter(Boolean));
-  const appids = [...new Set([...inventoryAppids,...badges.badges.filter(row => row.level < 5).map(row => row.appid)])];
+  const appids = [...new Set([...inventoryAppids,...badgeList.filter(row => row.level < 5).map(row => row.appid)])];
   const market = await marketCards(appids);
-  return {candidates:buildCandidates(inventory.descriptions,market.listings,badges.badges,steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
+  return {candidates:buildCandidates(inventory.descriptions,market.listings,badgeList,steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
 }
 
 async function verifyOpenId(url, callbackUrl) {
@@ -237,7 +255,8 @@ export default {
       const steamid = session.steamid;
       if (url.pathname === '/api/me') return json({steamid, profileUrl:`https://steamcommunity.com/profiles/${steamid}/`, badgesUrl:`https://steamcommunity.com/profiles/${steamid}/badges/`},200,cors);
       if (url.pathname === '/api/cheapest') {
-        try {return json(await cheapestBadges(steamid),200,cors);} catch (error) {return json({error:'Could not load public inventory or Steam Market prices. Check Steam inventory privacy and try again.'},502,cors);}
+        const extraAppids = [...new Set((url.searchParams.get('extra') || '').split(',').filter(appid => /^\d{1,10}$/.test(appid)))].slice(0,20);
+        try {return json(await cheapestBadges(steamid,extraAppids),200,cors);} catch (error) {return json({error:'Could not load public inventory or Steam Market prices. Check Steam inventory privacy and try again.'},502,cors);}
       }
       try {return json(await badgeRows(steamid),200,cors);} catch (error) {return json({badges:[], sourceUrl:`https://steamcommunity.com/profiles/${steamid}/badges/`, warning:'Steam badge data could not be loaded. Open the official badge page to view current progress.'},200,cors);}
     }

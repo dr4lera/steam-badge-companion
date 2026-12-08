@@ -2,7 +2,7 @@
 
 A free [GitHub Pages dashboard](https://dr4lera.github.io/steam-badge-companion/) with Steam OpenID sign-in. The Worker backend reads unfinished normal game badges from the signed-in account's Steam badge page, including games with zero cards. It combines those levels with public inventory quantities and current Steam Community Market listings to rank the next craft by estimated USD cost. The dashboard links each missing card to its official Steam listing; purchases are reviewed and completed on Steam.
 
-The dashboard also estimates the cost to take each unfinished normal badge to level 5 and totals those estimates. It counts duplicate cards already in the inventory. If Steam cannot price a complete set, the total displays a minimum (≥) and shows how many sets were priced. Refresh from Steam updates the counts and prices after crafting; the page also refreshes when revisited after three minutes.
+The dashboard also estimates the cost to take each unfinished normal badge to level 5 and totals those estimates. It counts duplicate cards already in the inventory. If Steam cannot price a complete set, the total displays a minimum (≥) and shows how many sets were priced. Refresh from Steam updates the counts and prices after crafting; the page also refreshes when revisited after three minutes. Steam's public badge page hides uncrafted games with no cards; users can add those by App ID and the dashboard reads the public card-set page to price them.
 
 ## Publish
 
