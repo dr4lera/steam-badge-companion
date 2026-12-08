@@ -183,10 +183,11 @@ async function loadCore() {
     steamProgress = {steamLevel:data.steamLevel,steamXp:data.steamXp};
     renderOverview();
     const missing = candidates.filter(row => !row.maxComplete).map(row => row.appid);
-    if (missing.length) {
-      $('sync-label').textContent = 'Retrying ' + missing.length + ' incomplete sets…';
+    for (let start = 0; start < missing.length; start += 8) {
+      const group = missing.slice(start,start + 8);
+      $('sync-label').textContent = 'Checking remaining sets ' + (start + 1) + '–' + Math.min(start + 8,missing.length) + ' of ' + missing.length + '…';
       try {
-        const retryQuery = (extra.length ? 'extra=' + extra.join(',') + '&' : '') + 'only=' + missing.join(',');
+        const retryQuery = (extra.length ? 'extra=' + extra.join(',') + '&' : '') + 'only=' + group.join(',');
         const retry = await api('/api/cheapest?' + retryQuery);
         const refreshed = new Map((retry.candidates || []).map(row => [row.appid,row]));
         candidates = candidates.map(row => {
@@ -195,7 +196,7 @@ async function loadCore() {
         });
         if (Number.isInteger(retry.steamXp)) steamProgress = {steamLevel:retry.steamLevel,steamXp:retry.steamXp};
         renderOverview();
-      } catch { /* Keep the first scan when Steam's retry is unavailable. */ }
+      } catch { /* Keep the first scan when a Steam batch is unavailable. */ }
     }
     $('sync-label').textContent = 'Steam Market estimates · USD';
     if (data.partial) notice('Steam limited this scan. Some sets may be missing; try again later.');

@@ -232,7 +232,8 @@ export async function cheapestBadges(steamid, extraAppids = [], onlyAppids = [])
     return !badge || (badge.level < 5 && !badge.total);
   });
   const market = await marketCards(appids);
-  for (const detail of await cardDetailRows(badges.profileBase,detailIds)) {
+  // Keep each Worker request small; the dashboard retries the remainder in batches.
+  for (const detail of await cardDetailRows(badges.profileBase,detailIds.slice(0,8))) {
     const badge = badgeMap.get(detail.appid);
     badgeMap.set(detail.appid,badge ? {...badge,total:badge.total || detail.total} : detail);
   }
