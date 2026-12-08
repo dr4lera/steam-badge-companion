@@ -19,7 +19,7 @@ assert.equal(parseUsdCents('$1.05'),105);
 assert.equal(parseUsdCents('unavailable'),null);
 const tag = (name,value,label='') => ({category:name,internal_name:value,localized_tag_name:label});
 const inventory = [
-  {market_hash_name:'10-Alpha',tags:[tag('Game','app_10','Example Game'),tag('item_class','item_class_2'),tag('cardborder','cardborder_0')]},
+  {classid:'100',instanceid:'0',market_hash_name:'10-Alpha',tags:[tag('Game','app_10','Example Game'),tag('item_class','item_class_2'),tag('cardborder','cardborder_0')]},
   {market_hash_name:'20-Foil',tags:[tag('Game','app_20','Foil Game'),tag('item_class','item_class_2'),tag('cardborder','cardborder_1')]}
 ];
 const listings = [
@@ -30,6 +30,13 @@ const listings = [
 const ranked = buildCandidates(inventory,listings,[],id);
 assert.equal(ranked.length,1);
 assert.equal(ranked[0].estimatedCostCents,13);
+assert.equal(ranked[0].maxCostCents,85);
 assert.deepEqual(ranked[0].missingCards.map(card => card.name),['Beta','Gamma']);
+assert.equal(buildCandidates(inventory,listings,[{appid:'10',level:2}],id)[0].maxCostCents,49);
+assert.equal(buildCandidates(inventory,listings,[],id,[
+  {classid:'100',instanceid:'0',amount:'1'},
+  {classid:'100',instanceid:'0',amount:'1'},
+  {classid:'100',instanceid:'0',amount:'1'}
+])[0].maxCostCents,75);
 assert.equal(buildCandidates(inventory,listings,[{appid:'10',level:5}],id).length,0);
 console.log('Worker parser, sign-in redirect, and API access checks passed.');

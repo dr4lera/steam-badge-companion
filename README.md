@@ -2,6 +2,8 @@
 
 A free [GitHub Pages dashboard](https://dr4lera.github.io/steam-badge-companion/) with Steam OpenID sign-in. The Worker backend reads cards in the signed-in account's public Steam inventory, compares them with currently listed trading cards in the Steam Community Market, and ranks unfinished sets by estimated USD cost. The dashboard links each missing card to its official Steam listing; purchases are reviewed and completed on Steam.
 
+The dashboard also estimates the cost to take each listed normal badge to level 5 and totals those estimates. It counts duplicate cards already in the inventory and excludes sets whose Market prices are unavailable from the total. The total shows how many listed sets were priced.
+
 ## Publish
 
 - Publish `docs/` from the repository's `main` branch with GitHub Pages.

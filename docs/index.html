@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#0b1220">
   <meta name="description" content="Find the cheapest Steam card badges to finish with the cards you already own.">
   <title>Steam Badge Companion</title>
-  <link rel="stylesheet" href="styles.css?v=3">
-  <script src="app-v2.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=4">
+  <script src="app-v2.js?v=2" defer></script>
 </head>
 <body>
   <div class="ambient" aria-hidden="true"></div>
@@ -30,12 +30,12 @@
 
     <section class="overview" aria-label="Dashboard overview">
       <div class="overview-heading"><div><span class="kicker">DASHBOARD</span><h2 id="welcome">Ready when you are</h2></div><span class="overview-meta" id="sync-label">Connect Steam to start</span></div>
-      <div class="stat-grid"><div class="stat"><span>SETS TO FINISH</span><strong id="badge-count">—</strong><small>With cards in your public inventory</small></div><div class="stat"><span>CARDS TO FIND</span><strong id="missing-count">—</strong><small>Across priced card sets</small></div><div class="stat"><span>LOWEST ESTIMATE</span><strong id="lowest-estimate">—</strong><small>USD at current Steam Market asks</small></div></div>
+      <div class="stat-grid"><div class="stat"><span>SETS TO FINISH</span><strong id="badge-count">—</strong><small>With cards in your public inventory</small></div><div class="stat"><span>CARDS TO FIND</span><strong id="missing-count">—</strong><small>Across priced card sets</small></div><div class="stat"><span>LOWEST ESTIMATE</span><strong id="lowest-estimate">—</strong><small>Next badge craft in USD</small></div><div class="stat"><span>MAX ALL ESTIMATE</span><strong id="max-all-estimate">—</strong><small id="max-all-caption">Listed sets to level 5</small></div></div>
     </section>
 
     <section id="collection" class="section collection">
-      <div class="section-heading"><div><span class="kicker">COLLECTION / 01</span><h2>Cheapest to finish</h2><p>Estimated cost of the cards you still need. Prices are in USD and can change before checkout on Steam.</p></div><div class="heading-actions"><a class="text-link" id="steam-badges" href="https://steamcommunity.com/my/badges/" target="_blank" rel="noopener noreferrer">My Steam badges <span aria-hidden="true">↗</span></a></div></div>
-      <div class="toolbar"><label class="search"><span class="sr-only">Search badges</span><input id="search" type="search" placeholder="Search badge or game" autocomplete="off"></label><select id="sort" aria-label="Sort badges"><option value="cost">Lowest estimated cost</option><option value="missing">Fewest missing cards</option><option value="name">Name A–Z</option></select></div>
+      <div class="section-heading"><div><span class="kicker">COLLECTION / 01</span><h2>Cheapest to finish</h2><p>Next craft and level 5 estimates use the cards you own. Prices are in USD and can change before checkout on Steam.</p></div><div class="heading-actions"><a class="text-link" id="steam-badges" href="https://steamcommunity.com/my/badges/" target="_blank" rel="noopener noreferrer">My Steam badges <span aria-hidden="true">↗</span></a></div></div>
+      <div class="toolbar"><label class="search"><span class="sr-only">Search badges</span><input id="search" type="search" placeholder="Search badge or game" autocomplete="off"></label><select id="sort" aria-label="Sort badges"><option value="cost">Lowest next craft</option><option value="max">Lowest to level 5</option><option value="missing">Fewest missing cards</option><option value="name">Name A–Z</option></select></div>
       <div id="badge-list" class="badge-list"><div class="empty">Sign in through Steam to find the cheapest sets.</div></div>
       <details class="add-game"><summary>Add a game badge by App ID</summary><form id="add-form"><label>Game name<input id="game-name" required maxlength="80" placeholder="Example: Portal 2"></label><label>Steam App ID<input id="app-id" required inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Example: 620"></label><button class="button button-primary" type="submit">Add badge</button></form><p>Saved in this browser for your signed-in Steam account.</p></details>
     </section>

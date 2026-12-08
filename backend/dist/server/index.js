@@ -75,16 +75,24 @@ export function parseUsdCents(value) {
   return match ? Number(match[1].replaceAll(',', '')) * 100 + Number(match[2]) : null;
 }
 
-export function buildCandidates(descriptions, listings, completed, steamid) {
+export function buildCandidates(descriptions, listings, completed, steamid, assets = []) {
   const games = new Map();
+  const assetCounts = new Map();
+  for (const asset of assets) {
+    const key = `${asset.classid}_${asset.instanceid}`;
+    assetCounts.set(key, (assetCounts.get(key) || 0) + (Number(asset.amount) || 1));
+  }
   for (const item of descriptions) {
     if (!item.tags?.some(tag => tag.internal_name === 'item_class_2') ||
         !item.tags.some(tag => tag.internal_name === 'cardborder_0')) continue;
     const game = item.tags.find(tag => tag.category === 'Game');
     const appid = game?.internal_name?.match(/^app_(\d+)$/)?.[1];
     if (!appid || !item.market_hash_name?.startsWith(`${appid}-`)) continue;
-    if (!games.has(appid)) games.set(appid, {appid, title:game.localized_tag_name || `Game ${appid}`, owned:new Set()});
-    games.get(appid).owned.add(item.market_hash_name);
+    const quantity = assets.length ? assetCounts.get(`${item.classid}_${item.instanceid}`) || 0 : 1;
+    if (!quantity) continue;
+    if (!games.has(appid)) games.set(appid, {appid, title:game.localized_tag_name || `Game ${appid}`, owned:new Map()});
+    const owned = games.get(appid).owned;
+    owned.set(item.market_hash_name, (owned.get(item.market_hash_name) || 0) + quantity);
   }
   const levels = new Map(completed.map(row => [row.appid, row.level]));
   const byGame = new Map();
@@ -106,13 +114,18 @@ export function buildCandidates(descriptions, listings, completed, steamid) {
     });
     const completePrices = rows.length >= game.owned.size && rows.length > 0 && missingCards.every(card => card.priceCents !== null);
     const estimatedCostCents = completePrices ? missingCards.reduce((sum, card) => sum + card.priceCents, 0) : null;
-    candidates.push({appid:game.appid,title:game.title,level,owned:game.owned.size,total:rows.length,missing:missingCards.length,estimatedCostCents,missingCards,badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
+    const setsRemaining = 5 - level;
+    const rowPrices = rows.map(row => parseUsdCents(row.strMinSellSubtotal));
+    const maxCostCents = rows.length >= game.owned.size && rows.length > 0 && rowPrices.every(price => price !== null) ?
+      rows.reduce((sum, row, index) => sum + Math.max(0, setsRemaining - (game.owned.get(row.strHash) || 0)) * rowPrices[index], 0) : null;
+    candidates.push({appid:game.appid,title:game.title,level,setsRemaining,owned:game.owned.size,total:rows.length,missing:missingCards.length,estimatedCostCents,maxCostCents,missingCards,badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
   }
   return candidates.sort((a, b) => (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || a.missing - b.missing || a.title.localeCompare(b.title));
 }
 
 async function inventoryCards(steamid) {
   const descriptions = new Map();
+  const assets = [];
   let start = '';
   for (let page = 0; page < 5; page++) {
     const url = new URL(`https://steamcommunity.com/inventory/${steamid}/753/6`);
@@ -124,10 +137,11 @@ async function inventoryCards(steamid) {
     const data = await response.json();
     if (data.success !== 1 || !Array.isArray(data.descriptions)) throw new Error('Steam inventory is unavailable or private');
     for (const item of data.descriptions) descriptions.set(`${item.classid}_${item.instanceid}`, item);
-    if (!data.more_items || !data.last_assetid) return {descriptions:[...descriptions.values()],partial:false};
+    assets.push(...(data.assets || []));
+    if (!data.more_items || !data.last_assetid) return {descriptions:[...descriptions.values()],assets,partial:false};
     start = data.last_assetid;
   }
-  return {descriptions:[...descriptions.values()],partial:true};
+  return {descriptions:[...descriptions.values()],assets,partial:true};
 }
 
 async function marketCards(appids) {
@@ -157,7 +171,7 @@ export async function cheapestBadges(steamid) {
   const allAppids = [...new Set(inventory.descriptions.filter(item => item.tags?.some(tag => tag.internal_name === 'item_class_2') && item.tags.some(tag => tag.internal_name === 'cardborder_0')).flatMap(item => item.tags.filter(tag => tag.category === 'Game').map(tag => tag.internal_name?.match(/^app_(\d+)$/)?.[1]).filter(Boolean)))];
   const appids = allAppids.slice(0,80);
   const market = await marketCards(appids);
-  return {candidates:buildCandidates(inventory.descriptions,market.listings,badges.badges,steamid),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial || allAppids.length > appids.length};
+  return {candidates:buildCandidates(inventory.descriptions,market.listings,badges.badges,steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial || allAppids.length > appids.length};
 }
 
 async function verifyOpenId(url, callbackUrl) {

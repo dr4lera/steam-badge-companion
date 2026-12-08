@@ -29,7 +29,7 @@ async function api(path) {
   return data;
 }
 function allBadges() {
-  const manual = (savedState().manual || []).map(row => ({...row,manual:true,level:0,owned:0,total:0,missing:0,estimatedCostCents:null,missingCards:[],badgeUrl:'https://steamcommunity.com/profiles/' + account.steamid + '/gamecards/' + row.appid + '/'}));
+  const manual = (savedState().manual || []).map(row => ({...row,manual:true,level:0,owned:0,total:0,missing:0,estimatedCostCents:null,maxCostCents:null,missingCards:[],badgeUrl:'https://steamcommunity.com/profiles/' + account.steamid + '/gamecards/' + row.appid + '/'}));
   return [...new Map([...manual,...candidates].map(row => [String(row.appid),row])).values()];
 }
 function link(label,url,cls) {
@@ -49,6 +49,7 @@ function renderBadges() {
   const rows = allBadges().filter(row => row.title.toLowerCase().includes(search));
   const sort = $('sort').value;
   rows.sort((a,b) => sort === 'name' ? a.title.localeCompare(b.title) :
+    sort === 'max' ? (a.maxCostCents ?? Infinity) - (b.maxCostCents ?? Infinity) || a.title.localeCompare(b.title) :
     sort === 'missing' ? a.missing - b.missing || (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) :
     (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || a.missing - b.missing || a.title.localeCompare(b.title));
   if (!rows.length) { root.innerHTML = '<div class="empty">No matching card sets found. Check your Steam inventory privacy or add a game below.</div>'; return; }
@@ -62,6 +63,11 @@ function renderBadges() {
       row.owned + ' of ' + row.total + ' cards · ' + row.missing + ' missing' + (row.level ? ' · badge level ' + row.level : '') :
       row.owned + ' cards owned · Market set unavailable';
     info.append(title,subtitle);
+    if (!row.manual) {
+      const max = document.createElement('p'); max.className = 'badge-max';
+      max.textContent = 'Max to level 5: ' + money(row.maxCostCents);
+      info.append(max);
+    }
     const actions = document.createElement('div'); actions.className = 'badge-row-actions';
     const price = document.createElement('strong'); price.className = 'badge-price';
     price.textContent = row.estimatedCostCents === 0 ? 'Ready to craft' : money(row.estimatedCostCents);
@@ -126,6 +132,9 @@ async function load() {
     const priced = candidates.filter(row => row.estimatedCostCents !== null);
     $('missing-count').textContent = priced.reduce((sum,row) => sum + row.missing,0);
     $('lowest-estimate').textContent = priced.length ? money(Math.min(...priced.map(row => row.estimatedCostCents))) : '—';
+    const maxPriced = candidates.filter(row => row.maxCostCents !== null);
+    $('max-all-estimate').textContent = maxPriced.length ? money(maxPriced.reduce((sum,row) => sum + row.maxCostCents,0)) : '—';
+    $('max-all-caption').textContent = maxPriced.length + ' of ' + candidates.length + ' sets priced to level 5';
     $('sync-label').textContent = 'Steam Market estimates · USD';
     if (data.partial) notice('Steam limited this scan. Some sets may be missing; try again later.');
     renderBadges();
