@@ -8,6 +8,8 @@ let refreshing = false;
 let lastSync = 0;
 let steamProgress = {steamLevel:null,steamXp:null};
 let scanPartial = false;
+const refreshingGames = new Set();
+const gameRefreshStatus = new Map();
 
 function money(cents) { return Number.isInteger(cents) ? usd.format(cents / 100) : 'Price unavailable'; }
 function xpForLevel(level) {
@@ -93,6 +95,17 @@ function renderBadges() {
     price.textContent = row.nextComplete && row.estimatedCostCents === 0 ? 'Ready to craft' : (row.estimatedCostCents !== null && !row.nextComplete ? '≥' : '') + money(row.estimatedCostCents);
     actions.append(price,link('Badge details',row.badgeUrl));
     actions.append(link(row.nextComplete && row.estimatedCostCents === 0 ? 'Craft on Steam' : 'Browse cards on Steam',row.nextComplete && row.estimatedCostCents === 0 ? row.badgeUrl : marketUrl(row.appid),'button button-small button-outline'));
+    const refreshPrice = document.createElement('button');
+    refreshPrice.type = 'button'; refreshPrice.className = 'button button-small button-outline';
+    refreshPrice.textContent = refreshingGames.has(row.appid) ? 'Checking…' : 'Refresh price';
+    refreshPrice.disabled = refreshing || refreshingGames.has(row.appid);
+    refreshPrice.setAttribute('aria-label','Refresh price for ' + row.title);
+    refreshPrice.onclick = () => refreshGamePrice(row.appid);
+    actions.append(refreshPrice);
+    if (gameRefreshStatus.has(row.appid)) {
+      const status = document.createElement('small'); status.className = 'game-refresh-status'; status.setAttribute('role','status');
+      status.textContent = gameRefreshStatus.get(row.appid); actions.append(status);
+    }
     card.append(symbol,info,actions);
     if (row.missingCards?.length) {
       const details = document.createElement('details'); details.className = 'missing-list';
@@ -109,6 +122,27 @@ function renderBadges() {
     }
     root.append(card);
   }
+}
+async function refreshGamePrice(appid) {
+  if (!account || refreshing || refreshingGames.has(appid)) return;
+  const previous = candidates.find(row => row.appid === appid);
+  refreshingGames.add(appid); gameRefreshStatus.set(appid,'Checking Steam Market…'); renderBadges();
+  try {
+    const data = await api('/api/cheapest?extra=' + encodeURIComponent(appid) + '&only=' + encodeURIComponent(appid));
+    const updated = (data.candidates || []).find(row => row.appid === appid);
+    const usable = updated && (!previous || rowQuality(updated) >= rowQuality(previous));
+    if (usable) {
+      candidates = [...candidates.filter(row => row.appid !== appid),updated];
+      if (Number.isInteger(data.steamXp)) steamProgress = {steamLevel:data.steamLevel,steamXp:data.steamXp};
+      renderOverview();
+    }
+    const current = candidates.find(row => row.appid === appid);
+    gameRefreshStatus.set(appid,!updated && current ? 'No new price; kept the previous estimate' :
+      updated && !usable ? 'Steam returned less data; kept the previous estimate' :
+      current?.maxCostCents === null ? 'Still no Steam Market price' :
+      current ? 'Price checked just now' : 'No unfinished badge found');
+  } catch (error) { gameRefreshStatus.set(appid,'Could not refresh: ' + error.message); }
+  finally { refreshingGames.delete(appid); renderBadges(); }
 }
 function renderSeasonal() {
   const state = savedState();
@@ -209,8 +243,9 @@ async function load() {
   if (refreshing) return;
   refreshing = true;
   $('refresh').disabled = true;
+  renderBadges();
   try { await loadCore(); }
-  finally { refreshing = false; $('refresh').disabled = false; }
+  finally { refreshing = false; $('refresh').disabled = false; renderBadges(); }
 }
 $('refresh').addEventListener('click',load);
 function refreshOnReturn() {

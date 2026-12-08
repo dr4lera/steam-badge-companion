@@ -212,6 +212,8 @@ async function marketCards(appids) {
       data = await response.json();
       if (Array.isArray(data.data?.results) && Number.isInteger(data.data.total_count) && (start > 0 || data.data.total_count > 0)) break;
     }
+    if (start === 0 && appids.length === 1 && Array.isArray(data?.data?.results) && data.data.total_count === 0)
+      return {listings:[],partial:true};
     if (!Array.isArray(data?.data?.results) || !Number.isInteger(data.data.total_count) || (start === 0 && data.data.total_count === 0)) throw new Error('Steam Market prices are unavailable');
     total = data.data.total_count;
     listings.push(...data.data.results);
