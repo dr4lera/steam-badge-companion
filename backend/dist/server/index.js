@@ -31,7 +31,7 @@ async function untoken(value, secret) {
 }
 
 function json(data, status = 200, origin = '') {
-  return new Response(JSON.stringify(data), {status, headers: {
+  return new Response(status === 204 ? null : JSON.stringify(data), {status, headers: {
     'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store',
     ...(origin ? {'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Allow-Methods': 'GET, OPTIONS', Vary: 'Origin'} : {})
   }});

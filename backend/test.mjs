@@ -12,4 +12,7 @@ assert.equal(new URL(start.headers.get('location')).searchParams.get('openid.rea
 const unauthorized=await worker.fetch(new Request('https://api.example/api/me',{headers:{Origin:'https://dr4lera.github.io'}}),env);
 assert.equal(unauthorized.status,401);
 assert.equal(unauthorized.headers.get('Access-Control-Allow-Origin'),'https://dr4lera.github.io');
+const preflight=await worker.fetch(new Request('https://api.example/api/me',{method:'OPTIONS',headers:{Origin:'https://dr4lera.github.io','Access-Control-Request-Method':'GET'}}),env);
+assert.equal(preflight.status,204);
+assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),'https://dr4lera.github.io');
 console.log('Worker parser, sign-in redirect, and API access checks passed.');
