@@ -7,7 +7,7 @@ A free [GitHub Pages dashboard](https://dr4lera.github.io/steam-badge-companion/
 - Publish `docs/` from the repository's `main` branch with GitHub Pages.
 - Publish `backend/` as a public Worker Site and set `FRONTEND_URL` to the exact GitHub Pages URL, including its trailing slash.
 - Set a random 32-byte or longer `AUTH_SECRET` as a backend secret.
-- In `docs/app.js`, set `API` to the backend's public URL.
+- In `docs/app-v2.js`, set `API` to the backend's public URL.
 
 The dashboard stores its short-lived login token in `sessionStorage` and its seasonal goals/manual game list in `localStorage`, scoped by Steam ID. Steam verifies identity. The site never sees a Steam password. The backend reads public badge pages, the public Steam Community inventory, and public Market listings. It cannot access a private inventory or the account wallet.
 
