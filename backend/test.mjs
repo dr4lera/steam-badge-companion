@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import worker, {parseBadgeRows} from './dist/server/index.js';
+import worker, {parseBadgeRows,parseUsdCents,buildCandidates} from './dist/server/index.js';
 
 const id='76561198071647516';
 const html=`<div class="badge_row"><a href="/profiles/${id}/gamecards/620/"><div class="badge_title">Portal 2</div></a><div>Level 2</div><div>3 of 8 cards</div></div>`;
@@ -15,4 +15,21 @@ assert.equal(unauthorized.headers.get('Access-Control-Allow-Origin'),'https://dr
 const preflight=await worker.fetch(new Request('https://api.example/api/me',{method:'OPTIONS',headers:{Origin:'https://dr4lera.github.io','Access-Control-Request-Method':'GET'}}),env);
 assert.equal(preflight.status,204);
 assert.equal(preflight.headers.get('Access-Control-Allow-Origin'),'https://dr4lera.github.io');
+assert.equal(parseUsdCents('$1.05'),105);
+assert.equal(parseUsdCents('unavailable'),null);
+const tag = (name,value,label='') => ({category:name,internal_name:value,localized_tag_name:label});
+const inventory = [
+  {market_hash_name:'10-Alpha',tags:[tag('Game','app_10','Example Game'),tag('item_class','item_class_2'),tag('cardborder','cardborder_0')]},
+  {market_hash_name:'20-Foil',tags:[tag('Game','app_20','Foil Game'),tag('item_class','item_class_2'),tag('cardborder','cardborder_1')]}
+];
+const listings = [
+  {strHash:'10-Alpha',strMinSellSubtotal:'$0.05'},
+  {strHash:'10-Beta',strMinSellSubtotal:'$0.06'},
+  {strHash:'10-Gamma',strMinSellSubtotal:'$0.07'}
+];
+const ranked = buildCandidates(inventory,listings,[],id);
+assert.equal(ranked.length,1);
+assert.equal(ranked[0].estimatedCostCents,13);
+assert.deepEqual(ranked[0].missingCards.map(card => card.name),['Beta','Gamma']);
+assert.equal(buildCandidates(inventory,listings,[{appid:'10',level:5}],id).length,0);
 console.log('Worker parser, sign-in redirect, and API access checks passed.');

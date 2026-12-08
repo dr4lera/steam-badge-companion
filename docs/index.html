@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0b1220">
-  <meta name="description" content="A clean Steam badge dashboard for cards, seasonal badges, and official Steam purchase links.">
+  <meta name="description" content="Find the cheapest Steam card badges to finish with the cards you already own.">
   <title>Steam Badge Companion</title>
-  <link rel="stylesheet" href="styles.css?v=2">
-  <script src="app.js" defer></script>
+  <link rel="stylesheet" href="styles.css?v=3">
+  <script src="app-v2.js" defer></script>
 </head>
 <body>
   <div class="ambient" aria-hidden="true"></div>
@@ -21,7 +21,7 @@
     <section class="hero">
       <div class="eyebrow"><span class="pulse"></span> YOUR BADGES, ONE PLACE</div>
       <h1>Build your next<br><em>badge.</em></h1>
-      <p>See your Steam badge progress, jump to missing cards, and plan seasonal levels without losing your place.</p>
+      <p>Find the cheapest badges to finish with the cards you own, then open the missing cards on Steam.</p>
       <div class="hero-actions" id="auth-actions"><a class="button button-primary" id="sign-in" href="#">Sign in through Steam</a><span class="fineprint">Your password stays on Steam.</span></div>
       <div class="hero-rule"><span>01 / CONNECT</span><span>02 / TRACK</span><span>03 / CRAFT</span></div>
     </section>
@@ -30,13 +30,13 @@
 
     <section class="overview" aria-label="Dashboard overview">
       <div class="overview-heading"><div><span class="kicker">DASHBOARD</span><h2 id="welcome">Ready when you are</h2></div><span class="overview-meta" id="sync-label">Connect Steam to start</span></div>
-      <div class="stat-grid"><div class="stat"><span>BADGES SHOWN</span><strong id="badge-count">—</strong><small>From your public Steam badge page</small></div><div class="stat"><span>CARDS TO FIND</span><strong id="missing-count">—</strong><small>Across visible card sets</small></div><div class="stat"><span>SEASONAL LEVEL</span><strong id="season-level">—</strong><small>Your local Points Shop plan</small></div></div>
+      <div class="stat-grid"><div class="stat"><span>SETS TO FINISH</span><strong id="badge-count">—</strong><small>With cards in your public inventory</small></div><div class="stat"><span>CARDS TO FIND</span><strong id="missing-count">—</strong><small>Across priced card sets</small></div><div class="stat"><span>LOWEST ESTIMATE</span><strong id="lowest-estimate">—</strong><small>USD at current Steam Market asks</small></div></div>
     </section>
 
     <section id="collection" class="section collection">
-      <div class="section-heading"><div><span class="kicker">COLLECTION / 01</span><h2>Badge workbench</h2><p>Open any badge on Steam to inspect its cards. Steam handles all purchases.</p></div><div class="heading-actions"><a class="text-link" id="steam-badges" href="https://steamcommunity.com/my/badges/" target="_blank" rel="noopener noreferrer">My Steam badges <span aria-hidden="true">↗</span></a></div></div>
-      <div class="toolbar"><label class="search"><span class="sr-only">Search badges</span><input id="search" type="search" placeholder="Search badge or game" autocomplete="off"></label><select id="sort" aria-label="Sort badges"><option value="missing">Most cards missing</option><option value="name">Name A–Z</option><option value="level">Highest level</option></select></div>
-      <div id="badge-list" class="badge-list"><div class="empty">Sign in through Steam to load your badges.</div></div>
+      <div class="section-heading"><div><span class="kicker">COLLECTION / 01</span><h2>Cheapest to finish</h2><p>Estimated cost of the cards you still need. Prices are in USD and can change before checkout on Steam.</p></div><div class="heading-actions"><a class="text-link" id="steam-badges" href="https://steamcommunity.com/my/badges/" target="_blank" rel="noopener noreferrer">My Steam badges <span aria-hidden="true">↗</span></a></div></div>
+      <div class="toolbar"><label class="search"><span class="sr-only">Search badges</span><input id="search" type="search" placeholder="Search badge or game" autocomplete="off"></label><select id="sort" aria-label="Sort badges"><option value="cost">Lowest estimated cost</option><option value="missing">Fewest missing cards</option><option value="name">Name A–Z</option></select></div>
+      <div id="badge-list" class="badge-list"><div class="empty">Sign in through Steam to find the cheapest sets.</div></div>
       <details class="add-game"><summary>Add a game badge by App ID</summary><form id="add-form"><label>Game name<input id="game-name" required maxlength="80" placeholder="Example: Portal 2"></label><label>Steam App ID<input id="app-id" required inputmode="numeric" pattern="[0-9]{1,10}" placeholder="Example: 620"></label><button class="button button-primary" type="submit">Add badge</button></form><p>Saved in this browser for your signed-in Steam account.</p></details>
     </section>
 
@@ -44,7 +44,7 @@
       <div class="section-heading"><div><span class="kicker">SEASONAL / 02</span><h2>Plan the season</h2><p>Points Shop levels and sale trading card badges are separate. Track both here.</p></div><a class="text-link" href="https://store.steampowered.com/points/shop/c/steambadge" target="_blank" rel="noopener noreferrer">Open Points Shop <span aria-hidden="true">↗</span></a></div>
       <div class="season-grid"><article class="season-card"><div class="season-icon">✦</div><span class="card-kind">POINTS SHOP</span><h3>Seasonal Badge</h3><p>Set a target level and track how far you’ve gone. Check the current badge in Steam’s Points Shop.</p><div class="level-fields"><label>Current level<input id="points-current" type="number" min="0" max="40" value="0"></label><label>Target level<input id="points-target" type="number" min="0" max="40" value="40"></label></div><div class="meter"><span id="points-meter"></span></div><div class="card-footer"><span id="points-summary">0 of 40 levels</span><a href="https://store.steampowered.com/points/shop/c/steambadge" target="_blank" rel="noopener noreferrer">View badge</a></div></article>
       <article class="season-card"><div class="season-icon cards-icon">▣</div><span class="card-kind">SUMMER + WINTER SALES</span><h3>Sale Trading Cards</h3><p>Keep track of the sets you craft during a sale. Open your badge page to see missing cards and buy them on Steam.</p><div class="level-fields"><label>Sets crafted<input id="sale-current" type="number" min="0" max="999" value="0"></label><label>Set goal<input id="sale-target" type="number" min="1" max="999" value="5"></label></div><div class="meter"><span id="sale-meter"></span></div><div class="card-footer"><span id="sale-summary">0 of 5 sets</span><a id="sale-link" href="https://steamcommunity.com/my/badges/" target="_blank" rel="noopener noreferrer">View sale badge</a></div></article></div>
-      <p class="local-note">Seasonal numbers are your personal notes in this browser. Steam is the source of truth for earned levels and cards.</p>
+      <p class="local-note">Seasonal numbers are your personal notes in this browser. Steam is the source of truth for earned levels, cards, and checkout prices.</p>
     </section>
 
     <section id="how-it-works" class="section how"><span class="kicker">HOW IT WORKS / 03</span><h2>Simple by design.</h2><div class="how-grid"><div><span class="how-num">01</span><h3>Connect safely</h3><p>Steam verifies your identity. This site never asks for your Steam password.</p></div><div><span class="how-num">02</span><h3>Review progress</h3><p>We read badges visible on your public Steam profile and keep seasonal notes in your browser.</p></div><div><span class="how-num">03</span><h3>Finish on Steam</h3><p>Card buttons open official Steam pages. You review prices and confirm purchases there.</p></div></div></section>
