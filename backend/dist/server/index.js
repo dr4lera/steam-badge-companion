@@ -64,28 +64,53 @@ export function parseBadgeRows(html, steamid) {
   return [...new Map(found.map(row => [row.appid, row])).values()];
 }
 
+export function parseAccountProgress(html) {
+  const level = Number(html.match(/class=["'][^"']*\bfriendPlayerLevelNum\b[^"']*["'][^>]*>\s*(\d+)/i)?.[1]);
+  const xp = Number(html.match(/class=["'][^"']*\bprofile_xp_block_xp\b[^"']*["'][^>]*>\s*XP\s*([\d,]+)/i)?.[1]?.replaceAll(',', ''));
+  return {steamLevel:Number.isInteger(level) && level >= 0 ? level : null,
+    steamXp:Number.isInteger(xp) && xp >= 0 ? xp : null};
+}
+
 async function badgeRows(steamid) {
   const url = `https://steamcommunity.com/profiles/${steamid}/badges/?l=english`;
-  const response = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0 SteamBadgeCompanion/1.0'}, redirect:'follow'});
-  if (!response.ok) throw new Error(`Steam badge page returned ${response.status}`);
-  const html = await response.text();
-  return {badges:parseBadgeRows(html, steamid), sourceUrl:url};
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const response = await fetch(url, {headers:{'User-Agent':'Mozilla/5.0 SteamBadgeCompanion/1.0'}, redirect:'follow'});
+    if (!response.ok) continue;
+    const finalUrl = new URL(response.url);
+    const html = await response.text();
+    if (finalUrl.origin !== 'https://steamcommunity.com' || !/\/(?:profiles\/\d+|id\/[^/]+)\/badges\/?$/.test(finalUrl.pathname) || /<title>\s*Steam Community :: Sign In\s*<\/title>/i.test(html)) continue;
+    return {badges:parseBadgeRows(html, steamid), ...parseAccountProgress(html), sourceUrl:url, profileBase:finalUrl.origin + finalUrl.pathname.replace(/\/badges\/?$/, '')};
+  }
+  throw new Error('Steam badge page was unavailable');
 }
 
 export function parseGamecard(html, appid) {
   const title = cleanText(html.match(/<title>\s*Steam Community :: Steam Badges :: ([^<]+)<\/title>/i)?.[1] || '');
-  const total = Number(html.match(/\b\d+\s+of\s+(\d+)\s+cards collected/i)?.[1] || 0);
+  const progressTotal = Number(html.match(/\b\d+\s+of\s+(\d+)\s+cards collected/i)?.[1] || 0);
+  const cardSlots = [...html.matchAll(/class=["'][^"']*\bbadge_card_set_card\b[^"']*["']/gi)].length;
+  const total = progressTotal || cardSlots;
   return {appid,title:title || `Game ${appid}`,level:0,owned:0,total};
 }
 
-async function cardDetailRows(steamid, appids) {
-  return Promise.all(appids.map(async appid => {
-    try {
-      const response = await fetch(`https://steamcommunity.com/profiles/${steamid}/gamecards/${appid}/?l=english`);
-      if (!response.ok) throw new Error('Card page unavailable');
-      return parseGamecard(await response.text(), appid);
-    } catch { return {appid,title:`Game ${appid}`,level:0,owned:0,total:0}; }
+async function cardDetailRows(profileBase, appids) {
+  const rows = new Array(appids.length);
+  let next = 0;
+  await Promise.all(Array.from({length:Math.min(1,appids.length)},async () => {
+    while (next < appids.length) {
+      const index = next++;
+      const appid = appids[index];
+      rows[index] = {appid,title:`Game ${appid}`,level:0,owned:0,total:0};
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          const response = await fetch(`${profileBase}/gamecards/${appid}/?l=english`);
+          if (!response.ok) continue;
+          const detail = parseGamecard(await response.text(), appid);
+          if (detail.total) { rows[index] = detail; break; }
+        } catch { /* Keep an unknown card count if Steam is unavailable. */ }
+      }
+    }
   }));
+  return rows;
 }
 
 export function parseUsdCents(value) {
@@ -135,13 +160,15 @@ export function buildCandidates(descriptions, listings, completed, steamid, asse
       return {name:hash.slice(game.appid.length + 1), priceCents:parseUsdCents(row.strMinSellSubtotal), marketUrl:`https://steamcommunity.com/market/listings/753/${encodeURIComponent(hash)}`};
     });
     const completeSet = game.knownTotal && total > 0 && rows.length === total && [...game.owned.keys()].every(hash => rows.some(row => row.strHash === hash));
-    const completePrices = completeSet && missingCards.every(card => card.priceCents !== null);
-    const estimatedCostCents = completePrices ? missingCards.reduce((sum, card) => sum + card.priceCents, 0) : null;
+    const nextComplete = completeSet && missingCards.every(card => card.priceCents !== null);
+    const pricedMissing = missingCards.filter(card => card.priceCents !== null);
+    const estimatedCostCents = rows.length && (pricedMissing.length || nextComplete) ? pricedMissing.reduce((sum, card) => sum + card.priceCents, 0) : null;
     const setsRemaining = 5 - level;
     const rowPrices = rows.map(row => parseUsdCents(row.strMinSellSubtotal));
-    const maxCostCents = completeSet && rowPrices.every(price => price !== null) ?
-      rows.reduce((sum, row, index) => sum + Math.max(0, setsRemaining - (game.owned.get(row.strHash) || 0)) * rowPrices[index], 0) : null;
-    candidates.push({appid:game.appid,title:game.title,level,setsRemaining,owned:game.owned.size,total,missing:game.knownTotal ? Math.max(0,total-game.owned.size) : null,estimatedCostCents,maxCostCents,missingCards:completeSet ? missingCards : [],badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
+    const maxComplete = completeSet && rowPrices.every(price => price !== null);
+    const maxCostCents = rowPrices.some(price => price !== null) ?
+      rows.reduce((sum, row, index) => sum + (rowPrices[index] === null ? 0 : Math.max(0, setsRemaining - (game.owned.get(row.strHash) || 0)) * rowPrices[index]), 0) : null;
+    candidates.push({appid:game.appid,title:game.title,level,setsRemaining,owned:game.owned.size,total,missing:game.knownTotal ? Math.max(0,total-game.owned.size) : null,estimatedCostCents,nextComplete,maxCostCents,maxComplete,missingCards,badgeUrl:`https://steamcommunity.com/profiles/${steamid}/gamecards/${game.appid}/`});
   }
   return candidates.sort((a, b) => (a.estimatedCostCents ?? Infinity) - (b.estimatedCostCents ?? Infinity) || (a.missing ?? Infinity) - (b.missing ?? Infinity) || a.title.localeCompare(b.title));
 }
@@ -178,10 +205,14 @@ async function marketCards(appids) {
     const url = new URL('https://steamcommunity.com/market/actions');
     url.searchParams.set('q', 'Search');
     url.searchParams.set('qp', JSON.stringify([query]));
-    const response = await fetch(url, {headers:{'x-valve-request-type':'queryAction'}});
-    if (!response.ok) throw new Error(`Steam Market returned ${response.status}`);
-    const data = await response.json();
-    if (!Array.isArray(data.data?.results) || !Number.isInteger(data.data.total_count)) throw new Error('Steam Market prices are unavailable');
+    let data;
+    for (let attempt = 0; attempt < (start === 0 ? 3 : 1); attempt++) {
+      const response = await fetch(url, {headers:{'x-valve-request-type':'queryAction'}});
+      if (!response.ok) continue;
+      data = await response.json();
+      if (Array.isArray(data.data?.results) && Number.isInteger(data.data.total_count) && (start > 0 || data.data.total_count > 0)) break;
+    }
+    if (!Array.isArray(data?.data?.results) || !Number.isInteger(data.data.total_count) || (start === 0 && data.data.total_count === 0)) throw new Error('Steam Market prices are unavailable');
     total = data.data.total_count;
     listings.push(...data.data.results);
     if (!data.data.results.length) break;
@@ -189,21 +220,26 @@ async function marketCards(appids) {
   return {listings,partial:listings.length < total};
 }
 
-export async function cheapestBadges(steamid, extraAppids = []) {
+export async function cheapestBadges(steamid, extraAppids = [], onlyAppids = []) {
   const [inventory, badges] = await Promise.all([inventoryCards(steamid),badgeRows(steamid)]);
   const inventoryAppids = inventory.descriptions.filter(item => item.tags?.some(tag => tag.internal_name === 'item_class_2') && item.tags.some(tag => tag.internal_name === 'cardborder_0')).flatMap(item => item.tags.filter(tag => tag.category === 'Game').map(tag => tag.internal_name?.match(/^app_(\d+)$/)?.[1]).filter(Boolean));
   const badgeMap = new Map(badges.badges.map(row => [row.appid,row]));
-  const appids = [...new Set([...inventoryAppids,...badges.badges.filter(row => row.level < 5).map(row => row.appid),...extraAppids])];
+  const allAppids = [...new Set([...inventoryAppids,...badges.badges.filter(row => row.level < 5).map(row => row.appid),...extraAppids])];
+  const only = new Set(onlyAppids);
+  const appids = only.size ? allAppids.filter(appid => only.has(appid)) : allAppids;
   const detailIds = appids.filter(appid => {
     const badge = badgeMap.get(appid);
     return !badge || (badge.level < 5 && !badge.total);
   });
-  for (const detail of await cardDetailRows(steamid,detailIds)) {
+  const market = await marketCards(appids);
+  for (const detail of await cardDetailRows(badges.profileBase,detailIds)) {
     const badge = badgeMap.get(detail.appid);
     badgeMap.set(detail.appid,badge ? {...badge,total:badge.total || detail.total} : detail);
   }
-  const market = await marketCards(appids);
-  return {candidates:buildCandidates(inventory.descriptions,market.listings,[...badgeMap.values()],steamid,inventory.assets),currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
+  const candidates = buildCandidates(inventory.descriptions,market.listings,[...badgeMap.values()],steamid,inventory.assets);
+  return {candidates:only.size ? candidates.filter(row => only.has(row.appid)) : candidates,
+    steamLevel:badges.steamLevel,steamXp:badges.steamXp,
+    currency:'USD',checkedAt:new Date().toISOString(),partial:inventory.partial || market.partial};
 }
 
 async function verifyOpenId(url, callbackUrl) {
@@ -263,7 +299,8 @@ export default {
       if (url.pathname === '/api/me') return json({steamid, profileUrl:`https://steamcommunity.com/profiles/${steamid}/`, badgesUrl:`https://steamcommunity.com/profiles/${steamid}/badges/`},200,cors);
       if (url.pathname === '/api/cheapest') {
         const extraAppids = [...new Set((url.searchParams.get('extra') || '').split(',').filter(appid => /^\d{1,10}$/.test(appid)))].slice(0,20);
-        try {return json(await cheapestBadges(steamid,extraAppids),200,cors);} catch (error) {return json({error:'Could not load public inventory or Steam Market prices. Check Steam inventory privacy and try again.'},502,cors);}
+        const onlyAppids = [...new Set((url.searchParams.get('only') || '').split(',').filter(appid => /^\d{1,10}$/.test(appid)))].slice(0,100);
+        try {return json(await cheapestBadges(steamid,extraAppids,onlyAppids),200,cors);} catch (error) {return json({error:'Could not load public inventory or Steam Market prices. Check Steam inventory privacy and try again.'},502,cors);}
       }
       try {return json(await badgeRows(steamid),200,cors);} catch (error) {return json({badges:[], sourceUrl:`https://steamcommunity.com/profiles/${steamid}/badges/`, warning:'Steam badge data could not be loaded. Open the official badge page to view current progress.'},200,cors);}
     }

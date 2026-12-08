@@ -6,8 +6,26 @@ let account = null;
 let candidates = [];
 let refreshing = false;
 let lastSync = 0;
+let steamProgress = {steamLevel:null,steamXp:null};
+let scanPartial = false;
 
 function money(cents) { return Number.isInteger(cents) ? usd.format(cents / 100) : 'Price unavailable'; }
+function xpForLevel(level) {
+  let xp = 0;
+  for (let n = 1; n <= level; n++) xp += Math.ceil(n / 10) * 100;
+  return xp;
+}
+function levelForXp(xp) {
+  let level = 0;
+  while (xpForLevel(level + 1) <= xp) level++;
+  return level;
+}
+function rowQuality(row) {
+  return Number(!!row.maxComplete) * 100000 + Number(!!row.nextComplete) * 10000 +
+    Number(row.total > 0) * 1000 + Number(row.maxCostCents !== null) * 100 +
+    Number(row.estimatedCostCents !== null) * 10 +
+    (row.missingCards || []).filter(card => card.priceCents !== null).length;
+}
 function notice(message) { $('notice').textContent = message; $('notice').hidden = !message; }
 function safeSteamUrl(value) {
   try { const url = new URL(value); return url.protocol === 'https:' && url.hostname === 'steamcommunity.com' ? url.href : '#'; }
@@ -58,7 +76,7 @@ function renderBadges() {
   if (!rows.length) { root.innerHTML = '<div class="empty">No matching card sets found. Check your Steam inventory privacy or add a game below.</div>'; return; }
   for (const row of rows) {
     const card = document.createElement('article'); card.className = 'badge-row';
-    const symbol = document.createElement('div'); symbol.className = 'badge-symbol'; symbol.textContent = row.estimatedCostCents === 0 ? '✓' : '◆';
+    const symbol = document.createElement('div'); symbol.className = 'badge-symbol'; symbol.textContent = row.nextComplete && row.estimatedCostCents === 0 ? '✓' : '◆';
     const info = document.createElement('div');
     const title = document.createElement('h3'); title.textContent = row.title;
     const subtitle = document.createElement('p');
@@ -67,18 +85,18 @@ function renderBadges() {
     info.append(title,subtitle);
     if (!row.manual) {
       const max = document.createElement('p'); max.className = 'badge-max';
-      max.textContent = 'Max to level 5: ' + money(row.maxCostCents);
+      max.textContent = 'Max to level 5: ' + (row.maxCostCents !== null && !row.maxComplete ? '≥' : '') + money(row.maxCostCents);
       info.append(max);
     }
     const actions = document.createElement('div'); actions.className = 'badge-row-actions';
     const price = document.createElement('strong'); price.className = 'badge-price';
-    price.textContent = row.estimatedCostCents === 0 ? 'Ready to craft' : money(row.estimatedCostCents);
+    price.textContent = row.nextComplete && row.estimatedCostCents === 0 ? 'Ready to craft' : (row.estimatedCostCents !== null && !row.nextComplete ? '≥' : '') + money(row.estimatedCostCents);
     actions.append(price,link('Badge details',row.badgeUrl));
-    actions.append(link(row.estimatedCostCents === 0 ? 'Craft on Steam' : 'Browse cards on Steam',row.estimatedCostCents === 0 ? row.badgeUrl : marketUrl(row.appid),'button button-small button-outline'));
+    actions.append(link(row.nextComplete && row.estimatedCostCents === 0 ? 'Craft on Steam' : 'Browse cards on Steam',row.nextComplete && row.estimatedCostCents === 0 ? row.badgeUrl : marketUrl(row.appid),'button button-small button-outline'));
     card.append(symbol,info,actions);
     if (row.missingCards?.length) {
       const details = document.createElement('details'); details.className = 'missing-list';
-      const summary = document.createElement('summary'); summary.textContent = 'Show ' + row.missingCards.length + ' missing cards';
+      const summary = document.createElement('summary'); summary.textContent = 'Show ' + row.missingCards.length + (row.nextComplete ? ' missing cards' : ' Market-listed cards');
       const list = document.createElement('ul');
       for (const item of row.missingCards) {
         const li = document.createElement('li');
@@ -120,6 +138,33 @@ function renderAccount() {
   $('sale-link').href = account.badgesUrl;
   $('refresh').hidden = false;
 }
+function renderOverview() {
+  $('badge-count').textContent = (scanPartial ? '≥' : '') + candidates.length;
+  const priced = candidates.filter(row => row.estimatedCostCents !== null);
+  const knownCards = candidates.filter(row => row.missing !== null);
+  $('missing-count').textContent = (knownCards.length === candidates.length && !scanPartial ? '' : '≥') + knownCards.reduce((sum,row) => sum + row.missing,0);
+  $('missing-caption').textContent = knownCards.length === candidates.length && !scanPartial ? 'Across unfinished card sets' : 'Known card counts; some unavailable';
+  const verifiedNext = priced.filter(row => row.nextComplete);
+  $('lowest-estimate').textContent = verifiedNext.length ? money(Math.min(...verifiedNext.map(row => row.estimatedCostCents))) :
+    priced.length ? '≥' + money(Math.min(...priced.map(row => row.estimatedCostCents))) : '—';
+  const maxPriced = candidates.filter(row => row.maxCostCents !== null);
+  const maxSubtotal = maxPriced.reduce((sum,row) => sum + row.maxCostCents,0);
+  const verifiedMax = candidates.filter(row => row.maxComplete);
+  const complete = verifiedMax.length === candidates.length && !scanPartial;
+  $('max-all-estimate').textContent = maxPriced.length ? (complete ? '' : '≥') + money(maxSubtotal) : '—';
+  $('max-all-caption').textContent = complete ? 'All ' + candidates.length + ' sets fully priced to level 5' :
+    verifiedMax.length + ' of ' + candidates.length + ' sets fully priced · minimum cost';
+  const xpGain = candidates.reduce((sum,row) => sum + Math.max(0,row.setsRemaining || 0) * 100,0);
+  const {steamXp,steamLevel} = steamProgress;
+  if (Number.isInteger(steamXp) && Number.isInteger(steamLevel)) {
+    $('max-level-estimate').textContent = steamLevel + ' → ' + levelForXp(steamXp + xpGain);
+    $('max-level-caption').textContent = '+' + xpGain.toLocaleString() + ' XP if tracked badges reach level 5';
+  } else {
+    $('max-level-estimate').textContent = '—';
+    $('max-level-caption').textContent = 'Steam XP unavailable; refresh to retry';
+  }
+  renderBadges();
+}
 async function loadCore() {
   const hash = new URLSearchParams(location.hash.slice(1));
   if (hash.has('session')) { session = hash.get('session'); sessionStorage.setItem('badge_companion_session',session); history.replaceState(null,'',location.pathname + location.search); }
@@ -130,24 +175,30 @@ async function loadCore() {
     account = await api('/api/me'); renderAccount(); renderSeasonal();
     $('sync-label').textContent = 'Checking your cards and prices…';
     const extra = (savedState().manual || []).map(row => row.appid).filter(appid => /^\d{1,10}$/.test(appid)).slice(0,20);
-    const data = await api('/api/cheapest' + (extra.length ? '?extra=' + extra.join(',') : ''));
+    const query = extra.length ? '?extra=' + extra.join(',') : '';
+    const data = await api('/api/cheapest' + query);
     lastSync = Date.now();
     candidates = data.candidates || [];
-    $('badge-count').textContent = candidates.length;
-    const priced = candidates.filter(row => row.estimatedCostCents !== null);
-    const knownCards = candidates.filter(row => row.missing !== null);
-    $('missing-count').textContent = (knownCards.length === candidates.length && !data.partial ? '' : '≥') + knownCards.reduce((sum,row) => sum + row.missing,0);
-    $('missing-caption').textContent = knownCards.length === candidates.length && !data.partial ? 'Across unfinished card sets' : 'Known card counts; some unavailable';
-    $('lowest-estimate').textContent = priced.length ? money(Math.min(...priced.map(row => row.estimatedCostCents))) : '—';
-    const maxPriced = candidates.filter(row => row.maxCostCents !== null);
-    const maxSubtotal = maxPriced.reduce((sum,row) => sum + row.maxCostCents,0);
-    const complete = maxPriced.length === candidates.length && !data.partial;
-    $('max-all-estimate').textContent = maxPriced.length ? (complete ? '' : '≥') + money(maxSubtotal) : '—';
-    $('max-all-caption').textContent = complete ? 'All ' + candidates.length + ' sets priced to level 5' :
-      maxPriced.length + ' of ' + candidates.length + ' sets priced · minimum cost';
+    scanPartial = !!data.partial;
+    steamProgress = {steamLevel:data.steamLevel,steamXp:data.steamXp};
+    renderOverview();
+    const missing = candidates.filter(row => !row.maxComplete).map(row => row.appid);
+    if (missing.length) {
+      $('sync-label').textContent = 'Retrying ' + missing.length + ' incomplete sets…';
+      try {
+        const retryQuery = (extra.length ? 'extra=' + extra.join(',') + '&' : '') + 'only=' + missing.join(',');
+        const retry = await api('/api/cheapest?' + retryQuery);
+        const refreshed = new Map((retry.candidates || []).map(row => [row.appid,row]));
+        candidates = candidates.map(row => {
+          const newer = refreshed.get(row.appid);
+          return newer && rowQuality(newer) >= rowQuality(row) ? newer : row;
+        });
+        if (Number.isInteger(retry.steamXp)) steamProgress = {steamLevel:retry.steamLevel,steamXp:retry.steamXp};
+        renderOverview();
+      } catch { /* Keep the first scan when Steam's retry is unavailable. */ }
+    }
     $('sync-label').textContent = 'Steam Market estimates · USD';
     if (data.partial) notice('Steam limited this scan. Some sets may be missing; try again later.');
-    renderBadges();
   } catch (error) {
     if (/sign in/i.test(error.message)) {sessionStorage.removeItem('badge_companion_session');session = '';account = null;}
     notice(error.message); $('sync-label').textContent = 'Could not estimate'; renderBadges();
